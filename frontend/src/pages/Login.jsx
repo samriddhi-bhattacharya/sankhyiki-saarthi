@@ -30,7 +30,7 @@ import logo from "../assets/logo.png";
 // ============================================================
 
 const apiRequest = async (endpoint, options = {}) => {
-  const url = `${API_BASE_URL}${endpoint}`;
+  const url = `${API_BASE}${endpoint}`;
 
   const response = await fetch(url, {
     ...options,
@@ -102,7 +102,7 @@ export default function Login({ onLogin }) {
 
       console.log(
         "Sankhyiki Saarthi: Connecting to",
-        `${API_BASE_URL}/api/login`
+        `${API_BASE}/api/login`
       );
 
       const data = await apiRequest("/api/login", {
@@ -158,7 +158,7 @@ export default function Login({ onLogin }) {
       );
 
       setError(
-        `Cannot connect to the server. Please make sure the Sankhyiki Saarthi backend is running on ${API_BASE_URL}.`
+        `Cannot connect to the server. Please make sure the Sankhyiki Saarthi backend is running on ${API_BASE}.`
       );
 
     } finally {
@@ -206,7 +206,7 @@ export default function Login({ onLogin }) {
 
       console.log(
         "Sankhyiki Saarthi: Registering at",
-        `${API_BASE_URL}/api/register`
+        `${API_BASE}/api/register`
       );
 
       const data = await apiRequest("/api/register", {
@@ -275,7 +275,7 @@ export default function Login({ onLogin }) {
       );
 
       setError(
-        `Cannot connect to the server. Please make sure the Sankhyiki Saarthi backend is running on ${API_BASE_URL}.`
+        `Cannot connect to the server. Please make sure the Sankhyiki Saarthi backend is running on ${API_BASE}.`
       );
 
     } finally {
