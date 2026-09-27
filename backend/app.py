@@ -267,223 +267,190 @@ ensure_notes_organization_columns()
 
 
 # ============================================================
-# GEMINI HELPER
 # ============================================================
+# GROQ LLM HELPER
+# ============================================================
+# IMPORTANT:
+# - All normal text generation now uses Groq.
+# - Gemini is STILL used for RAG embeddings below.
+# - Existing function name is kept so the rest of the backend
+#   stays unchanged.
 
 def call_gemini(
     prompt,
     temperature=0.7,
-    model=None
+    model=None,
+    response_format=None,
+    max_tokens=4096
 ):
+    """
+    Backward-compatible helper name.
 
-    api_key = os.getenv(
-        "GEMINI_API_KEY"
-    )
+    IMPORTANT:
+    - All text generation uses Groq.
+    - Gemini is ONLY used for RAG embeddings.
+    - The old function name is intentionally kept so the existing
+      Sankhyiki Saarthi routes do not need a frontend change.
+    - Deprecated Groq model IDs are automatically replaced.
+    - For structured JSON requests, Groq JSON Schema mode is used.
+    """
+
+    api_key = (os.getenv("GROQ_API_KEY") or "").strip()
 
     if not api_key:
+        raise RuntimeError("GROQ_API_KEY is missing in .env")
 
-        raise Exception(
-            "GEMINI_API_KEY is missing in .env"
-        )
+    requested_model = (
+        os.getenv("GROQ_MODEL", "openai/gpt-oss-120b") or ""
+    ).strip()
 
-    if model:
+    # llama-3.3-70b-versatile was deprecated for free/developer usage
+    # on 2026-08-16. Do not let an old .env value break the application.
+    deprecated_models = {
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+    }
 
-        models = [
-            model
-        ]
+    if requested_model in deprecated_models:
+        requested_model = "openai/gpt-oss-120b"
 
-    else:
+    # Current Groq models that are suitable fallbacks for this prototype.
+    model_candidates = []
 
-        models = [
-            "gemini-3.6-flash",
-            "gemini-3.5-flash",
-            "gemini-2.5-flash"
-        ]
+    def add_model(value):
+        value = (value or "").strip()
+        if value and value not in model_candidates:
+            model_candidates.append(value)
+
+    add_model(requested_model)
+    add_model("openai/gpt-oss-120b")
+    add_model("openai/gpt-oss-20b")
+    add_model("qwen/qwen3.8-27b")
+
+    url = "https://api.groq.com/openai/v1/chat/completions"
 
     last_error = None
 
-    for model in models:
-
-        url = (
-            "https://generativelanguage.googleapis.com/"
-            f"v1beta/models/{model}:generateContent"
-            f"?key={api_key}"
-        )
+    for groq_model in model_candidates:
 
         payload = {
-
-            "contents": [
-
+            "model": groq_model,
+            "messages": [
                 {
-                    "parts": [
-
-                        {
-                            "text": prompt
-                        }
-
-                    ]
+                    "role": "user",
+                    "content": prompt
                 }
-
             ],
-
-            "generationConfig": {
-
-                "temperature":
-                temperature
-
-            }
-
+            "temperature": float(temperature),
+            "max_tokens": int(max_tokens)
         }
 
-        data = json.dumps(
-            payload
-        ).encode(
-            "utf-8"
-        )
+        if response_format is not None:
+            payload["response_format"] = response_format
 
         req = urllib.request.Request(
-
             url,
-
-            data=data,
-
+            data=json.dumps(payload).encode("utf-8"),
             headers={
-                "Content-Type":
-                "application/json"
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+                "User-Agent": "Sankhyiki-Saarthi/1.0"
             },
-
             method="POST"
-
         )
 
-        for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=120) as response:
+                data = json.loads(response.read().decode("utf-8"))
 
+            choices = data.get("choices", [])
+
+            if not choices:
+                raise RuntimeError("Groq returned no choices.")
+
+            message = choices[0].get("message", {})
+            content = message.get("content", "")
+
+            if not content:
+                raise RuntimeError("Groq returned an empty response.")
+
+            return content.strip()
+
+        except urllib.error.HTTPError as e:
             try:
+                error_body = e.read().decode("utf-8")
+            except Exception:
+                error_body = str(e)
 
-                with urllib.request.urlopen(
-                    req,
-                    timeout=60
-                ) as response:
+            last_error = (
+                f"Groq API error ({e.code}) using {groq_model}: "
+                f"{error_body}"
+            )
 
-                    raw = (
-                        response
-                        .read()
-                        .decode("utf-8")
-                    )
+            # Model-specific 400/403/404 errors can happen when a model is
+            # deprecated or restricted. Try the next current model.
+            if e.code in (400, 403, 404, 408, 429, 500, 502, 503, 504):
+                continue
 
-                    result = json.loads(
-                        raw
-                    )
+            raise RuntimeError(last_error)
 
-                    candidates = result.get(
-                        "candidates",
-                        []
-                    )
+        except urllib.error.URLError as e:
+            last_error = f"Could not connect to Groq API: {e}"
+            break
 
-                    if not candidates:
+        except Exception as e:
+            last_error = f"Groq request failed using {groq_model}: {e}"
+            continue
 
-                        raise Exception(
-                            "Gemini returned no candidates"
-                        )
-
-                    parts = (
-                        candidates[0]
-                        .get("content", {})
-                        .get("parts", [])
-                    )
-
-                    text_parts = []
-
-                    for part in parts:
-
-                        if "text" in part:
-
-                            text_parts.append(
-                                part["text"]
-                            )
-
-                    final_text = "\n".join(
-                        text_parts
-                    ).strip()
-
-                    if not final_text:
-
-                        raise Exception(
-                            "Gemini returned empty response"
-                        )
-
-                    return final_text
-
-            except urllib.error.HTTPError as e:
-
-                error_body = ""
-
-                try:
-
-                    error_body = (
-                        e.read()
-                        .decode("utf-8")
-                    )
-
-                except Exception:
-
-                    pass
-
-                last_error = (
-                    f"Gemini API error {e.code}: "
-                    f"{error_body}"
-                )
-
-                if e.code == 429:
-
-                    raise Exception(
-                        "Gemini quota limit reached. "
-                        "You have used the available Gemini API requests "
-                        "for now. Please wait and try again later, or "
-                        "check your Gemini API plan and billing details."
-                    )
-
-                if e.code in [
-                    500,
-                    502,
-                    503,
-                    504
-                ]:
-
-                    time.sleep(
-                        2 * (attempt + 1)
-                    )
-
-                    continue
-
-                if e.code == 404:
-
-                    break
-
-                raise Exception(
-                    last_error
-                )
-
-            except Exception as e:
-
-                last_error = str(e)
-
-                if attempt < 2:
-
-                    time.sleep(
-                        2 * (attempt + 1)
-                    )
-
-                    continue
-
-                break
-
-    raise Exception(
-        last_error
-        or
-        "Gemini request failed"
+    raise RuntimeError(
+        last_error or "Groq request failed for all configured models."
     )
 
+
+def parse_ai_json(text):
+    """Safely parse JSON returned by an LLM.
+
+    Handles plain JSON, fenced JSON and accidental surrounding text.
+    """
+    if isinstance(text, (dict, list)):
+        return text
+
+    if not isinstance(text, str):
+        raise ValueError("AI returned a non-text JSON response.")
+
+    cleaned = text.strip()
+
+    if cleaned.startswith("```"):
+        cleaned = cleaned.replace("```json", "", 1)
+        cleaned = cleaned.replace("```JSON", "", 1)
+        if cleaned.startswith("```"):
+            cleaned = cleaned[3:]
+        if cleaned.endswith("```"):
+            cleaned = cleaned[:-3]
+        cleaned = cleaned.strip()
+
+    # First try the complete response.
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        pass
+
+    # Then recover the first JSON object/array from surrounding text.
+    starts = [i for i in (cleaned.find("{"), cleaned.find("[")) if i >= 0]
+    if not starts:
+        raise ValueError("Groq returned invalid JSON.")
+
+    start = min(starts)
+
+    for end in range(len(cleaned), start, -1):
+        candidate = cleaned[start:end].strip()
+        if candidate.endswith(("}", "]")):
+            try:
+                return json.loads(candidate)
+            except json.JSONDecodeError:
+                continue
+
+    raise ValueError("Groq returned invalid JSON.")
 
 # ============================================================
 # BASIC HEALTH CHECK
@@ -1505,9 +1472,7 @@ Do not add anything outside the JSON.
                 .strip()
             )
 
-        posts = json.loads(
-            cleaned
-        )
+        posts = parse_ai_json(cleaned)
 
         conn = get_db()
         cursor = conn.cursor()
@@ -1759,7 +1724,7 @@ No markdown.
                         .strip()
                     )
 
-                posts = json.loads(cleaned)
+                posts = parse_ai_json(cleaned)
 
                 conn = get_db()
                 cursor = conn.cursor()
@@ -3483,11 +3448,12 @@ def cosine_similarity(vec1, vec2):
     return dot / (norm1 * norm2)
 
 
+# Gemini embedding is intentionally retained for RAG.
 def generate_embedding(text, task_type):
     api_key = os.getenv("GEMINI_API_KEY")
 
     if not api_key:
-        raise RuntimeError("GEMINI_API_KEY is not configured.")
+        raise RuntimeError("GEMINI_API_KEY is not configured. Gemini is required for RAG embeddings.")
 
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -3769,12 +3735,12 @@ def generate_quiz():
         "Adaptive"
     )
 
-    question_count = int(
-        data.get(
-            "question_count",
-            5
-        )
-    )
+    try:
+        question_count = int(data.get("question_count", 5))
+    except (TypeError, ValueError):
+        question_count = 5
+
+    question_count = max(1, min(question_count, 10))
 
     # --------------------------------------------------------
     # ADAPTIVE DIFFICULTY
@@ -3958,7 +3924,44 @@ Do not add anything outside the JSON.
 
         response = call_gemini(
             prompt,
-            temperature=0.5
+            temperature=0.3,
+            max_tokens=6000,
+            response_format={
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "adaptive_quiz",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "questions": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "question": {"type": "string"},
+                                        "options": {
+                                            "type": "array",
+                                            "items": {"type": "string"},
+                                        },
+                                        "answer": {"type": "string"},
+                                        "explanation": {"type": "string"}
+                                    },
+                                    "required": [
+                                        "question",
+                                        "options",
+                                        "answer",
+                                        "explanation"
+                                    ],
+                                    "additionalProperties": False
+                                }
+                            }
+                        },
+                        "required": ["questions"],
+                        "additionalProperties": False
+                    }
+                }
+            }
         )
 
         cleaned = response.strip()
@@ -3978,9 +3981,47 @@ Do not add anything outside the JSON.
                 .strip()
             )
 
-        questions = json.loads(
-            cleaned
-        )
+        questions_payload = parse_ai_json(cleaned)
+
+        if isinstance(questions_payload, dict):
+            questions = questions_payload.get("questions", [])
+        else:
+            questions = questions_payload
+
+        if not isinstance(questions, list) or not questions:
+            raise ValueError("Groq generated no quiz questions.")
+
+        validated_questions = []
+
+        for item in questions[:question_count]:
+            if not isinstance(item, dict):
+                continue
+
+            options = item.get("options", [])
+            answer = str(item.get("answer", "")).strip()
+
+            if not isinstance(options, list) or len(options) != 4:
+                continue
+
+            options = [str(option).strip() for option in options]
+
+            if not all(options) or answer not in options:
+                continue
+
+            validated_questions.append({
+                "question": str(item.get("question", "")).strip(),
+                "options": options,
+                "answer": answer,
+                "explanation": str(item.get("explanation", "")).strip()
+            })
+
+        if len(validated_questions) != question_count:
+            raise ValueError(
+                f"Groq returned {len(validated_questions)} valid questions; "
+                f"expected {question_count}."
+            )
+
+        questions = validated_questions
 
         return jsonify({
 

@@ -1,3 +1,4 @@
+
 import React, { useState } from "react";
 import {
   Mail,
@@ -17,6 +18,47 @@ import {
 } from "lucide-react";
 
 import logo from "../assets/logo.png";
+
+// ============================================================
+// API CONFIGURATION
+// ============================================================
+
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL ||
+  "http://127.0.0.1:5000";
+
+// ============================================================
+// API HELPER
+// ============================================================
+
+const apiRequest = async (endpoint, options = {}) => {
+  const url = `${API_BASE_URL}${endpoint}`;
+
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
+  });
+
+  let data = {};
+
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      data.message ||
+        `Server returned ${response.status}`
+    );
+  }
+
+  return data;
+};
 
 export default function Login({ onLogin }) {
   const [mode, setMode] = useState("login");
@@ -38,7 +80,8 @@ export default function Login({ onLogin }) {
   });
 
   const [showPassword, setShowPassword] = useState(false);
-  const [showRegisterPassword, setShowRegisterPassword] = useState(false);
+  const [showRegisterPassword, setShowRegisterPassword] =
+    useState(false);
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -59,27 +102,30 @@ export default function Login({ onLogin }) {
     try {
       setLoading(true);
 
-      const response = await fetch(
-        "http://127.0.0.1:5000/api/login",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            email: email.trim(),
-            password: password,
-          }),
-        }
+      console.log(
+        "Sankhyiki Saarthi: Connecting to",
+        `${API_BASE_URL}/api/login`
       );
 
-      const data = await response.json();
+      const data = await apiRequest("/api/login", {
+        method: "POST",
+        body: JSON.stringify({
+          email: email.trim(),
+          password: password,
+        }),
+      });
 
-      if (!response.ok || !data.success) {
+      if (!data.success) {
         setError(data.message || "Unable to sign in.");
         return;
       }
 
+      if (!data.user) {
+        setError("Login successful, but user data was not returned.");
+        return;
+      }
+
+      // Save logged-in user
       localStorage.setItem(
         "sankhyiki_logged_in",
         "true"
@@ -87,26 +133,34 @@ export default function Login({ onLogin }) {
 
       localStorage.setItem(
         "sankhyiki_user_email",
-        data.user.email
+        data.user.email || email.trim()
       );
 
       localStorage.setItem(
         "sankhyiki_user_id",
-        String(data.user.id)
+        String(data.user.id || "")
       );
 
       localStorage.setItem(
         "sankhyiki_user_name",
-        data.user.name
+        data.user.name || "Samriddhi"
+      );
+
+      console.log(
+        "Sankhyiki Saarthi: Login successful",
+        data.user
       );
 
       onLogin();
 
     } catch (err) {
-      console.error(err);
+      console.error(
+        "Sankhyiki Saarthi login error:",
+        err
+      );
 
       setError(
-        "Cannot connect to the server. Make sure the backend is running."
+        `Cannot connect to the server. Please make sure the Sankhyiki Saarthi backend is running on ${API_BASE_URL}.`
       );
 
     } finally {
@@ -152,31 +206,36 @@ export default function Login({ onLogin }) {
     try {
       setLoading(true);
 
-      const response = await fetch(
-        "http://127.0.0.1:5000/api/register",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            name: registerData.name.trim(),
-            email: registerData.email.trim(),
-            password: registerData.password,
-            birth_date: registerData.birth_date,
-            profession: registerData.profession,
-            college: registerData.college.trim(),
-            learning_goal: registerData.learning_goal,
-            language: registerData.language,
-          }),
-        }
+      console.log(
+        "Sankhyiki Saarthi: Registering at",
+        `${API_BASE_URL}/api/register`
       );
 
-      const data = await response.json();
+      const data = await apiRequest("/api/register", {
+        method: "POST",
+        body: JSON.stringify({
+          name: registerData.name.trim(),
+          email: registerData.email.trim(),
+          password: registerData.password,
+          birth_date: registerData.birth_date,
+          profession: registerData.profession,
+          college: registerData.college.trim(),
+          learning_goal: registerData.learning_goal,
+          language: registerData.language,
+        }),
+      });
 
-      if (!response.ok || !data.success) {
+      if (!data.success) {
         setError(
-          data.message || "Unable to create your account."
+          data.message ||
+            "Unable to create your account."
+        );
+        return;
+      }
+
+      if (!data.user) {
+        setError(
+          "Account created, but user data was not returned."
         );
         return;
       }
@@ -189,26 +248,36 @@ export default function Login({ onLogin }) {
 
       localStorage.setItem(
         "sankhyiki_user_email",
-        data.user.email
+        data.user.email ||
+          registerData.email.trim()
       );
 
       localStorage.setItem(
         "sankhyiki_user_id",
-        String(data.user.id)
+        String(data.user.id || "")
       );
 
       localStorage.setItem(
         "sankhyiki_user_name",
-        data.user.name
+        data.user.name ||
+          registerData.name.trim()
+      );
+
+      console.log(
+        "Sankhyiki Saarthi: Registration successful",
+        data.user
       );
 
       onLogin();
 
     } catch (err) {
-      console.error(err);
+      console.error(
+        "Sankhyiki Saarthi registration error:",
+        err
+      );
 
       setError(
-        "Cannot connect to the server. Make sure the backend is running."
+        `Cannot connect to the server. Please make sure the Sankhyiki Saarthi backend is running on ${API_BASE_URL}.`
       );
 
     } finally {
@@ -727,6 +796,7 @@ export default function Login({ onLogin }) {
           <div className="space-y-3">
 
             <button
+              type="button"
               onClick={() => handleSocialLogin("Google")}
               className="flex w-full items-center justify-center gap-3 rounded-xl border border-[#003049]/15 bg-white px-5 py-3.5 text-sm font-semibold transition hover:border-[#003049]/30 hover:shadow-sm"
             >
@@ -738,6 +808,7 @@ export default function Login({ onLogin }) {
             </button>
 
             <button
+              type="button"
               onClick={() => handleSocialLogin("Apple")}
               className="flex w-full items-center justify-center gap-3 rounded-xl border border-[#003049]/15 bg-white px-5 py-3.5 text-sm font-semibold transition hover:border-[#003049]/30 hover:shadow-sm"
             >
@@ -803,6 +874,11 @@ export default function Login({ onLogin }) {
 
                 <button
                   type="button"
+                  onClick={() =>
+                    setError(
+                      "Password recovery is not connected yet."
+                    )
+                  }
                   className="text-xs font-semibold text-[#669BBC] hover:underline"
                 >
                   Forgot password?
@@ -911,3 +987,4 @@ export default function Login({ onLogin }) {
     </div>
   );
 }
+
