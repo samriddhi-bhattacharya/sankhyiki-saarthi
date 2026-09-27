@@ -12,7 +12,7 @@ import {
   ArrowRight,
   PlayCircle,
 } from "lucide-react";
-
+import { API_BASE } from "../config";
 import logo from "../assets/logo.png";
 
 
@@ -210,7 +210,7 @@ export default function StudyMaterials({
 
           const response =
             await fetch(
-              `http://127.0.0.1:5000/api/study-materials?user_id=${userId}`
+             `${API_BASE}/api/study-materials?user_id=${userId}`
             );
 
 

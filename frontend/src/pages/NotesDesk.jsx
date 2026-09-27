@@ -35,10 +35,10 @@ import {
   FolderOpen,
   ChevronRight,
 } from "lucide-react";
-
+import { API_BASE } from "../config";
 import logo from "../assets/logo.png";
 
-const API_BASE = "http://127.0.0.1:5000";
+
 
 const tools = [
   { id: "select", icon: MousePointer2, label: "Select" },

@@ -21,7 +21,7 @@ import {
 
 import logo from "../assets/logo.png";
 
-const API = "http://127.0.0.1:5000";
+import { API_BASE } from "../config";
 
 const fallbackPosts = [
   {
@@ -402,7 +402,7 @@ export default function Boonscrolling({ onNavigate }) {
 
       const response =
         await fetch(
-          `${API}/api/boonscrolling/interactions/${userId}`
+          `${API_BASE}/API_BASE/boonscrolling/interactions/${userId}`
         );
 
       if (!response.ok) {
@@ -606,7 +606,7 @@ export default function Boonscrolling({ onNavigate }) {
 
           const generateResponse =
             await fetch(
-              `${API}/api/boonscrolling/generate`,
+              `${API_BASE}/API_BASE/boonscrolling/generate`,
               {
                 method: "POST",
                 headers: {
@@ -659,7 +659,7 @@ export default function Boonscrolling({ onNavigate }) {
 
          const response =
   await fetch(
-    `${API}/api/boonscrolling?user_id=${userId}`
+    `${API_BASE}/API_BASE/boonscrolling?user_id=${userId}`
   );
 
           if (!response.ok) {
@@ -900,7 +900,7 @@ export default function Boonscrolling({ onNavigate }) {
 
         const response =
           await fetch(
-            `${API}/api/boonscrolling/interact`,
+            `${API_BASE}/API_BASE/boonscrolling/interact`,
             {
               method: "POST",
               headers: {

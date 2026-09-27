@@ -11,10 +11,10 @@ import {
   BarChart3,
   UserCircle,
 } from "lucide-react";
-
+import { API_BASE } from "../config";
 import logo from "../assets/logo.png";
 
-const API_BASE = "http://127.0.0.1:5000";
+
 
 export default function Summarizer({ onNavigate }) {
   const [mode, setMode] = useState("Short");

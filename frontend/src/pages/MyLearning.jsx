@@ -16,7 +16,7 @@ import {
   BookOpenCheck,
   Library,
 } from "lucide-react";
-
+import { API_BASE } from "../config";
 import logo from "../assets/logo.png";
 
 function SidebarItem({ icon: Icon, label, active, onClick }) {
@@ -88,7 +88,7 @@ export default function MyLearning({ onNavigate }) {
         // -------------------------------------------------------
 
         const progressResponse = await fetch(
-  `http://127.0.0.1:5000/api/learning-progress/${userId}`
+  `${API_BASE}/api/learning-progress/${userId}`
           );
 
         if (progressResponse.ok) {
@@ -211,7 +211,7 @@ export default function MyLearning({ onNavigate }) {
         // -------------------------------------------------------
 
         const dashboardResponse = await fetch(
-  `http://127.0.0.1:5000/api/dashboard/${userId}`
+  `${API_BASE}/api/dashboard/${userId}`
 );
 
         if (dashboardResponse.ok) {

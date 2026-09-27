@@ -15,8 +15,8 @@ import {
 } from "lucide-react";
 
 import logo from "../assets/logo.png";
+import { API_BASE } from "../config";
 
-const API = "http://127.0.0.1:5000";
 
 export default function Profile({ onNavigate, onLogout }) {
   const savedEmail =
@@ -52,7 +52,7 @@ export default function Profile({ onNavigate, onLogout }) {
         setError("");
 
         const response = await fetch(
-          `${API}/api/profile/${userId}`
+          `${API_BASE}/api/profile/${userId}`
         );
 
         const data = await response.json();
@@ -153,7 +153,7 @@ export default function Profile({ onNavigate, onLogout }) {
       setSaved(false);
 
       const response = await fetch(
-        `${API}/api/profile/${userId}`,
+        `${API_BASE}/api/profile/${userId}`,
         {
           method: "PUT",
           headers: {

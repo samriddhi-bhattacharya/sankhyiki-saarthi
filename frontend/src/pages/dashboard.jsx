@@ -18,7 +18,7 @@ import {
   Compass,
   Highlighter,
 } from "lucide-react";
-
+import { API_BASE } from "../config";
 import logo from "../assets/logo.png";
 
 const menuItems = [
@@ -89,7 +89,7 @@ export default function Dashboard({ onNavigate }) {
 
       try {
         const response = await fetch(
-          `http://127.0.0.1:5000/api/dashboard/${userId}`
+         `${API_BASE}/api/dashboard/${userId}`
         );
 
         if (!response.ok) {

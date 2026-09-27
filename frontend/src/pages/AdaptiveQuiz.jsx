@@ -26,10 +26,8 @@ import {
   Loader2,
   XCircle,
 } from "lucide-react";
-
+import { API_BASE } from "../config";
 import logo from "../assets/logo.png";
-
-const API_BASE = "http://127.0.0.1:5000";
 
 const menuItems = [
   { name: "Dashboard", icon: LayoutDashboard, page: "dashboard" },

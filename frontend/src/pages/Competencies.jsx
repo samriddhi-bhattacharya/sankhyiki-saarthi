@@ -17,7 +17,7 @@ import {
   Brain,
   Clock3,
 } from "lucide-react";
-
+import { API_BASE } from "../config";
 import logo from "../assets/logo.png";
 
 const menuItems = [
@@ -135,7 +135,7 @@ export default function Competencies({ onNavigate }) {
     }
 
     fetch(
-      `http://127.0.0.1:5000/api/competencies/${userId}`
+      `${API_BASE}/api/competencies/${userId}`
     )
       .then((response) => {
         if (!response.ok) {
