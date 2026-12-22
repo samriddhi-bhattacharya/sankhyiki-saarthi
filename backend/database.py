@@ -35,19 +35,29 @@ def init_db():
     # ========================================================
 
     cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
+       CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             email TEXT NOT NULL UNIQUE,
+            password TEXT NOT NULL DEFAULT '',
             birth_date TEXT,
             profession TEXT DEFAULT 'Student',
             college TEXT,
             learning_goal TEXT DEFAULT 'Skill Development',
             language TEXT DEFAULT 'English',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
+            )
+        """)
 
+    # Add password column to existing databases if missing
+    cursor.execute("PRAGMA table_info(users)")
+    columns = [column["name"] for column in cursor.fetchall()]
+
+    if "password" not in columns:
+        cursor.execute("""
+            ALTER TABLE users
+            ADD COLUMN password TEXT NOT NULL DEFAULT ''
+        """)
     # ========================================================
     # LEARNING PROGRESS
     # ========================================================
