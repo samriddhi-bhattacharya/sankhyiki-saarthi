@@ -21,7 +21,7 @@ import {
   ExternalLink,
   RefreshCw,
 } from "lucide-react";
-import { API_BASE } from "../config";
+import { API_BASE, authHeaders } from "../config";
 
 
 export default function Recommendations({ onNavigate }) {
@@ -44,7 +44,6 @@ export default function Recommendations({ onNavigate }) {
 
   const getUserId = () => {
     return (
-      localStorage.getItem("userId") ||
       localStorage.getItem("sankhyiki_user_id") ||
       "1"
     );
@@ -255,7 +254,7 @@ export default function Recommendations({ onNavigate }) {
 
         const recommendationResponse =
           await fetch(
-            `${API_BASE}/api/recommendations?user_id=${userId}`
+            `${API_BASE}/api/recommendations?user_id=${userId}`, { headers: authHeaders() }
           );
 
         const recommendationData =

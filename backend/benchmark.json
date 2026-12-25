@@ -1,0 +1,60 @@
+{
+  "version": "v1-f22e3fb7",
+  "dataset": "ASSISTments (assistments.csv)",
+  "sha256": "f22e3fb7872c1784ce93b0f9ebabbe0cbcac4f896fd8b4a11667b9715d77dbdc",
+  "seed": 42,
+  "selected": "Gradient Boosting",
+  "validation_brier": {
+    "Logistic Regression": 0.19236398358849177,
+    "Random Forest": 0.18849774304271724,
+    "Gradient Boosting": 0.1884519442897663
+  },
+  "splits": {
+    "train": {
+      "learners": 2664,
+      "questions": 177601
+    },
+    "validation": {
+      "learners": 666,
+      "questions": 48291
+    },
+    "test": {
+      "learners": 833,
+      "questions": 57213
+    }
+  },
+  "metrics": {
+    "Historical average": {
+      "accuracy": 0.6933913621030185,
+      "precision": 0.7045797172309823,
+      "recall": 0.9191782278211875,
+      "f1": 0.7976981271334994,
+      "roc_auc": 0.6725232072705885,
+      "brier": 0.20742771501065072
+    },
+    "Logistic Regression": {
+      "accuracy": 0.7137014314928425,
+      "precision": 0.7182031057431599,
+      "recall": 0.9292776271726997,
+      "f1": 0.8102189781021898,
+      "roc_auc": 0.7025402791478615,
+      "brier": 0.19436037669010753
+    },
+    "Random Forest": {
+      "accuracy": 0.7173544474157971,
+      "precision": 0.7269745890019678,
+      "recall": 0.9131717429437092,
+      "f1": 0.8095041760416544,
+      "roc_auc": 0.7192132761044621,
+      "brier": 0.19039883011158676
+    },
+    "Gradient Boosting": {
+      "accuracy": 0.7177040183175153,
+      "precision": 0.7255066680667857,
+      "recall": 0.9181151331526073,
+      "f1": 0.8105254513672998,
+      "roc_auc": 0.7181402456229566,
+      "brier": 0.1906302385709791
+    }
+  }
+}

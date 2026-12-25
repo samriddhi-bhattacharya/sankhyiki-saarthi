@@ -90,6 +90,21 @@ def init_db():
     """)
 
     # ========================================================
+    # Question outcomes in submission order. No prompts or note text are retained.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS question_history (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            attempt_id INTEGER NOT NULL REFERENCES quiz_attempts(id),
+            quiz_id TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            skill TEXT NOT NULL,
+            correct INTEGER NOT NULL CHECK(correct IN (0,1)),
+            UNIQUE(quiz_id, position)
+        )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS history_user ON question_history(user_id,id)")
+
     # QUIZ ATTEMPTS
     # ========================================================
 

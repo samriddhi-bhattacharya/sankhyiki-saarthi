@@ -123,7 +123,7 @@ export default function Login({ onLogin }) {
         return;
       }
 
-      // Save logged-in user
+      localStorage.setItem("sankhyiki_token", data.token);
       localStorage.setItem(
         "sankhyiki_logged_in",
         "true"
@@ -142,11 +142,6 @@ export default function Login({ onLogin }) {
       localStorage.setItem(
         "sankhyiki_user_name",
         data.user.name || "Samriddhi"
-      );
-
-      console.log(
-        "Sankhyiki Saarthi: Login successful",
-        data.user
       );
 
       onLogin();
@@ -238,7 +233,7 @@ export default function Login({ onLogin }) {
         return;
       }
 
-      // Save logged-in user
+      localStorage.setItem("sankhyiki_token", data.token);
       localStorage.setItem(
         "sankhyiki_logged_in",
         "true"
@@ -259,11 +254,6 @@ export default function Login({ onLogin }) {
         "sankhyiki_user_name",
         data.user.name ||
           registerData.name.trim()
-      );
-
-      console.log(
-        "Sankhyiki Saarthi: Registration successful",
-        data.user
       );
 
       onLogin();

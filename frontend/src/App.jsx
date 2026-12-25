@@ -20,7 +20,7 @@ function App() {
 
     const userId = localStorage.getItem("sankhyiki_user_id");
 
-    return isLoggedIn && !!userId;
+    return isLoggedIn && !!userId && !!localStorage.getItem("sankhyiki_token");
   });
 
   const [page, setPage] = useState("dashboard");
@@ -34,6 +34,7 @@ function App() {
 
   // LOGOUT
   const handleLogout = () => {
+    localStorage.removeItem("sankhyiki_token");
     localStorage.removeItem("sankhyiki_logged_in");
     localStorage.removeItem("sankhyiki_user_email");
     localStorage.removeItem("sankhyiki_login_provider");
