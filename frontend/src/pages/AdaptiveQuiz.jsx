@@ -26,7 +26,7 @@ import {
   Loader2,
   XCircle,
 } from "lucide-react";
-import { API_BASE } from "../config";
+import { API_BASE, authHeaders } from "../config";
 import logo from "../assets/logo.png";
 
 const menuItems = [
@@ -160,7 +160,7 @@ export default function AdaptiveQuiz({ onNavigate }) {
 
       if (!response.ok) {
         throw new Error(
-          data.error || "Unable to load Notes Desk."
+          data.message || data.error || "Unable to load Notes Desk."
         );
       }
 
@@ -250,45 +250,26 @@ export default function AdaptiveQuiz({ onNavigate }) {
     setLoading(true);
 
     try {
-     const payload = {
-  user_id: Number(localStorage.getItem("sankhyiki_user_id")) || 1,
+      const payload = {
+        user_id: userId,
+        source: sourceMode === "notes" ? "notes" : "subject",
+        subject: finalSubject,
+        notes: sourceMode === "notes" ? selectedNotes : "",
+        difficulty,
+        question_count: Number(questionCount),
+      };
 
-  source:
-    sourceMode === "notes"
-      ? "notes"
-      : "subject",
-
-  subject: finalSubject,
-
-  notes:
-    sourceMode === "notes"
-      ? selectedNotes
-      : "",
-
-  difficulty,
-  question_count: Number(questionCount),
-};
-
-      /*
-       * Both /api/generate-quiz and /api/quiz/generate are
-       * supported by the Flask backend.
-       */
-     const response = await fetch(`${API_BASE}/api/quiz/generate`,
-         
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(payload),
-        }
-      );
+      const response = await fetch(`${API_BASE}/api/quiz/generate`, {
+        method: "POST",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
 
       const data = await response.json();
 
       if (!response.ok) {
         throw new Error(
-          data.error ||
+          data.message || data.error ||
             "Unable to generate quiz."
         );
       }
@@ -299,7 +280,7 @@ export default function AdaptiveQuiz({ onNavigate }) {
         data.questions.length === 0
       ) {
         throw new Error(
-          "Gemini returned an invalid quiz format."
+          "The quiz generator returned an invalid format."
         );
       }
 
@@ -324,53 +305,15 @@ export default function AdaptiveQuiz({ onNavigate }) {
             ? question.options
             : [];
 
-          let answer = question.answer;
-
-          /*
-           * Gemini may sometimes return the answer as a number,
-           * string number, or actual answer text.
-           */
-
-          if (
-            typeof answer === "string" &&
-            /^\d+$/.test(answer.trim())
-          ) {
-            answer = Number(answer);
-          }
-
-          if (
-            typeof answer === "string" &&
-            options.length > 0
-          ) {
-            const answerIndex =
-              options.findIndex(
-                (option) =>
-                  String(option)
-                    .trim()
-                    .toLowerCase() ===
-                  answer
-                    .trim()
-                    .toLowerCase()
-              );
-
-            if (answerIndex !== -1) {
-              answer = answerIndex;
-            }
-          }
-
-          if (
-            typeof answer !== "number" ||
-            answer < 0 ||
-            answer >= options.length
-          ) {
-            answer = 0;
+          const answer = options.indexOf(question.answer);
+          if (!question.question?.trim() || answer < 0 || options.length !== 4 ||
+              options.some(o => !o?.trim()) ||
+              new Set(options.map(o => o.trim().toLowerCase())).size !== 4) {
+            throw new Error("Invalid quiz. Please generate again.");
           }
 
           return {
-            question:
-              question.question ||
-              "Question unavailable.",
-
+            question: question.question.trim(),
             options,
 
             answer,
@@ -388,6 +331,7 @@ export default function AdaptiveQuiz({ onNavigate }) {
       }
 
       setQuiz({
+        token: data.quiz_token,
         title:
           data.title ||
           `${finalSubject || "Learning"} Quiz`,
@@ -509,42 +453,19 @@ export default function AdaptiveQuiz({ onNavigate }) {
         );
       }
 
-      const total =
-        quiz.questions.length;
-
-      const percentage =
-        total > 0
-          ? Math.round(
-              (calculatedScore / total) *
-                100
-            )
-          : 0;
-
       const response = await fetch(
         `${API_BASE}/api/quiz/attempt`,
         {
           method: "POST",
           headers: {
+            ...authHeaders(),
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
             user_id: userId,
 
-            subject:
-              quiz.subject ||
-              getFinalSubject() ||
-              "General",
-
-            difficulty:
-              quiz.difficulty ||
-              difficulty,
-
-            correct: calculatedScore,
-
-            score: calculatedScore,
-
-            total,
-            percentage,
+            quiz_token: quiz.token,
+            answers: quiz.questions.map((_, i) => answers[i] ?? null),
           }),
         }
       );
@@ -553,7 +474,7 @@ export default function AdaptiveQuiz({ onNavigate }) {
 
       if (!response.ok) {
         throw new Error(
-          data.error ||
+          data.message || data.error ||
             "Quiz result could not be saved."
         );
       }
@@ -920,10 +841,10 @@ export default function AdaptiveQuiz({ onNavigate }) {
                     </p>
 
                     <p className="text-[12px] opacity-65 max-w-xl mx-auto mt-5 leading-6 small-serif">
-                      Your performance can be used
-                      to identify competency gaps and
-                      personalize your next learning
-                      recommendations.
+                      {error || (!submissionResult ? "Saving assessment..." :
+                        submissionResult.prediction?.probabilities?.[submissionResult.competency] != null
+                          ? `${submissionResult.competency} - estimated next-attempt success: ${Math.round(submissionResult.prediction.probabilities[submissionResult.competency] * 100)}%. See dashboard for limitations.`
+                          : "Assessment saved. Using quiz scores for practice guidance.")}
                     </p>
                   </div>
 

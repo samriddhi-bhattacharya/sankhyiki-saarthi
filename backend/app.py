@@ -5,7 +5,7 @@ from flask import (
     send_from_directory
 )
 from flask_cors import CORS
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from database import get_db, init_db
 from datetime import datetime
 from werkzeug.utils import secure_filename
@@ -17,16 +17,60 @@ import urllib.request
 import urllib.error
 import time
 import uuid
+import sqlite3
+import secrets
+from itsdangerous import URLSafeTimedSerializer, BadData
+from werkzeug.security import generate_password_hash, check_password_hash
+from intelligence import predict, competency, risk_bonus
 import math
 
 # ============================================================
 # ENVIRONMENT
 # ============================================================
 
-load_dotenv()
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ENV_FILE = os.path.join(BASE_DIR, ".env")
+load_dotenv(ENV_FILE, encoding="utf-8-sig")
+
+
+def provider_key(name):
+    # Preserve nonempty process settings. If startup preceded the first save
+    # or the shell exported an empty variable, check the backend file again.
+    value = (os.getenv(name) or "").strip()
+    if not value:
+        value = (dotenv_values(ENV_FILE, encoding="utf-8-sig").get(name) or "").strip()
+    return value
+
+
 
 app = Flask(__name__)
 CORS(app)
+signer = URLSafeTimedSerializer(os.getenv("SECRET_KEY") or secrets.token_hex(32))
+
+
+def public_user(user):
+    return {k: v for k, v in dict(user).items() if k != "password"}
+
+
+def learner():
+    try:
+        return signer.loads(request.headers.get("Authorization", "").removeprefix("Bearer "),
+                            salt="login", max_age=86400)
+    except BadData:
+        return None
+
+
+@app.get("/api/competency/prediction")
+def prediction():
+    user_id = learner()
+    if not user_id:
+        return jsonify(message="Please sign in again."), 401
+    conn = get_db()
+    try:
+        return jsonify(predict(conn, user_id))
+    finally:
+        conn.close()
+
 
 # Maximum upload size = 15 MB
 app.config["MAX_CONTENT_LENGTH"] = 15 * 1024 * 1024
@@ -39,7 +83,6 @@ init_db()
 # UPLOAD CONFIGURATION
 # ============================================================
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 UPLOAD_FOLDER = os.path.join(
     BASE_DIR,
@@ -295,10 +338,10 @@ def call_gemini(
     - For structured JSON requests, Groq JSON Schema mode is used.
     """
 
-    api_key = (os.getenv("GROQ_API_KEY") or "").strip()
+    api_key = provider_key("GROQ_API_KEY")
 
     if not api_key:
-        raise RuntimeError("GROQ_API_KEY is missing in .env")
+        raise RuntimeError("GROQ_API_KEY is empty. Save it in backend/.env or set it in the server environment.")
 
     requested_model = (
         os.getenv("GROQ_MODEL", "openai/gpt-oss-120b") or ""
@@ -377,15 +420,7 @@ def call_gemini(
             return content.strip()
 
         except urllib.error.HTTPError as e:
-            try:
-                error_body = e.read().decode("utf-8")
-            except Exception:
-                error_body = str(e)
-
-            last_error = (
-                f"Groq API error ({e.code}) using {groq_model}: "
-                f"{error_body}"
-            )
+            last_error = f"Groq API error ({e.code}) using {groq_model}."
 
             # Model-specific 400/403/404 errors can happen when a model is
             # deprecated or restricted. Try the next current model.
@@ -552,7 +587,7 @@ def register():
             (
                 name,
                 email,
-                password
+                generate_password_hash(password)
             )
         )
 
@@ -567,6 +602,8 @@ def register():
 
             "message":
             "Registration successful",
+            "token": signer.dumps(user_id, salt="login"),
+            "user": {"id": user_id, "name": name, "email": email},
 
             "user_id":
             user_id
@@ -629,16 +666,20 @@ def login():
         SELECT *
         FROM users
         WHERE email = ?
-        AND password = ?
-        """,
-        (
-            email,
-            password
-        )
+        """, (email,)
     )
-
     user = cursor.fetchone()
-
+    if user:
+        stored = user["password"]
+        if stored.startswith(("scrypt:", "pbkdf2:")):
+            if not check_password_hash(stored, password):
+                user = None
+        elif stored == password:
+            conn.execute("UPDATE users SET password=? WHERE id=?",
+                         (generate_password_hash(password), user["id"]))
+            conn.commit()
+        else:
+            user = None
     conn.close()
 
     if not user:
@@ -658,9 +699,10 @@ def login():
 
         "message":
         "Login successful",
+        "token": signer.dumps(user["id"], salt="login"),
 
         "user":
-        dict(user)
+        public_user(user)
 
     })
 
@@ -707,7 +749,7 @@ def get_profile(user_id):
         "success": True,
 
         "user":
-        dict(user)
+        public_user(user)
 
     })
 
@@ -851,7 +893,7 @@ def update_profile(user_id):
             "Profile updated successfully",
 
             "user":
-            dict(updated_user)
+            public_user(updated_user)
 
         })
 
@@ -1298,7 +1340,7 @@ def dashboard(user_id):
             "success": True,
 
             "user":
-            dict(user),
+            public_user(user),
 
             "stats":
             stats,
@@ -3450,15 +3492,14 @@ def cosine_similarity(vec1, vec2):
 
 # Gemini embedding is intentionally retained for RAG.
 def generate_embedding(text, task_type):
-    api_key = os.getenv("GEMINI_API_KEY")
+    api_key = provider_key("GEMINI_API_KEY")
 
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not configured. Gemini is required for RAG embeddings.")
 
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        "gemini-embedding-001:embedContent?key="
-        + api_key
+        "gemini-embedding-001:embedContent"
     )
 
     payload = {
@@ -3478,6 +3519,7 @@ def generate_embedding(text, task_type):
         url,
         data=json.dumps(payload).encode("utf-8"),
         headers={
+            "x-goog-api-key": api_key,
             "Content-Type": "application/json"
         },
         method="POST"
@@ -3711,9 +3753,9 @@ def generate_quiz():
 
     data = request.get_json() or {}
 
-    user_id = data.get(
-        "user_id"
-    )
+    user_id = learner()
+    if not user_id or str(user_id) != str(data.get("user_id", user_id)):
+        return jsonify(message="Please sign in again."), 401
 
     source = data.get(
         "source",
@@ -3740,7 +3782,18 @@ def generate_quiz():
     except (TypeError, ValueError):
         question_count = 5
 
-    question_count = max(1, min(question_count, 10))
+    if source == "notes" and not subject:
+        subject = "Notes practice"
+    if not isinstance(subject, str) or not subject.strip() or len(subject) > 256:
+        return jsonify(success=False, message="Enter a valid subject."), 400
+    subject = subject.strip()
+    levels = {"Easy": "Beginner", "Medium": "Intermediate", "Hard": "Advanced"}
+    if not isinstance(difficulty, str):
+        return jsonify(success=False, message="Invalid difficulty."), 400
+    difficulty = levels.get(difficulty, difficulty)
+    if difficulty not in ("Adaptive", "Beginner", "Intermediate", "Advanced"):
+        return jsonify(success=False, message="Invalid difficulty."), 400
+    question_count = max(1, min(question_count, 20))
 
     # --------------------------------------------------------
     # ADAPTIVE DIFFICULTY
@@ -3771,6 +3824,7 @@ def generate_quiz():
         )
 
         previous = cursor.fetchone()
+        probability = predict(conn, user_id)["probabilities"].get(competency(subject))
 
         conn.close()
 
@@ -3792,6 +3846,7 @@ def generate_quiz():
                 or "Intermediate"
             )
 
+            previous_difficulty = levels.get(previous_difficulty, previous_difficulty)
             if previous_score <= 40:
 
                 if previous_difficulty == "Advanced":
@@ -3838,10 +3893,13 @@ def generate_quiz():
                     previous_difficulty
                 )
 
-    # --------------------------------------------------------
-    # NOTES / RAG CONTEXT
-    # --------------------------------------------------------
+        if probability is not None:
+            if probability < .5:
+                actual_difficulty = "Beginner"
+            elif probability < .7 and actual_difficulty == "Advanced":
+                actual_difficulty = "Intermediate"
 
+    # Notes / RAG context
     if source == "notes" and user_id:
 
         notes = get_relevant_notes(
@@ -4003,7 +4061,14 @@ Do not add anything outside the JSON.
             if not isinstance(options, list) or len(options) != 4:
                 continue
 
-            options = [str(option).strip() for option in options]
+            question = item.get("question")
+            if not isinstance(question, str) or not question.strip():
+                continue
+            if not isinstance(item.get("answer"), str) or not all(isinstance(o, str) for o in options):
+                continue
+            options = [option.strip() for option in options]
+            if len({" ".join(o.split()).casefold() for o in options}) != 4:
+                continue
 
             if not all(options) or answer not in options:
                 continue
@@ -4022,6 +4087,8 @@ Do not add anything outside the JSON.
             )
 
         questions = validated_questions
+        ticket = signer.dumps([user_id, subject, actual_difficulty, uuid.uuid4().hex,
+                               [q["options"].index(q["answer"]) for q in questions]], salt="quiz")
 
         return jsonify({
 
@@ -4033,8 +4100,8 @@ Do not add anything outside the JSON.
             "subject":
             subject,
 
-            "questions":
-            questions
+            "quiz_token": ticket,
+            "questions": questions
 
         })
 
@@ -4062,51 +4129,23 @@ def save_quiz_attempt():
 
     data = request.get_json() or {}
 
-    user_id = data.get("user_id")
-
-    subject = data.get(
-        "subject",
-        "Statistics"
-    )
-
-    score = data.get(
-        "score",
-        0
-    )
-
-    difficulty = data.get(
-        "difficulty",
-        "Intermediate"
-    )
-
-    # ------------------------------------------------------------
-    # VALIDATION
-    # ------------------------------------------------------------
-
-    if not user_id:
-
-        return jsonify({
-            "success": False,
-            "message": "user_id is required"
-        }), 400
-
+    user_id = learner()
+    if not user_id or str(user_id) != str(data.get("user_id", user_id)):
+        return jsonify(message="Please sign in again."), 401
     try:
-        user_id = int(user_id)
-        score = int(score)
-
-    except (ValueError, TypeError):
-
-        return jsonify({
-            "success": False,
-            "message": "Invalid user_id or score"
-        }), 400
-
-    score = max(0, min(score, 100))
-
-    subject = str(subject).strip()
-
-    if not subject:
-        subject = "Statistics"
+        owner, subject, difficulty, quiz_id, key = signer.loads(
+            data.get("quiz_token") or "", salt="quiz", max_age=14400)
+    except (BadData, TypeError):
+        return jsonify(message="Generate a fresh quiz."), 400
+    answers = data.get("answers")
+    if owner != user_id:
+        return jsonify(message="Wrong learner."), 403
+    if (not isinstance(answers, list) or len(answers) != len(key)
+            or any(a is not None and (type(a) is not int or not 0 <= a < 4) for a in answers)):
+        return jsonify(message="Invalid answers."), 400
+    outcomes = [int(a == k) for a, k in zip(answers, key)]
+    score = int(100 * sum(outcomes) / len(key) + .5)
+    subject = subject.strip() or "Statistics"
 
     conn = get_db()
     cursor = conn.cursor()
@@ -4142,48 +4181,12 @@ def save_quiz_attempt():
         # 2. MAP QUIZ SUBJECT TO COMPETENCY
         # --------------------------------------------------------
 
-        subject_lower = subject.lower()
-
-        if "stat" in subject_lower:
-            competency_name = "Statistical Methods"
-
-        elif (
-            "probability" in subject_lower
-            or "sampling" in subject_lower
-        ):
-            competency_name = "Probability & Sampling"
-
-        elif (
-            "interpret" in subject_lower
-            or "data analysis" in subject_lower
-        ):
-            competency_name = "Data Interpretation"
-
-        elif (
-            "visual" in subject_lower
-            or "chart" in subject_lower
-            or "graph" in subject_lower
-        ):
-            competency_name = "Data Visualization"
-
-        elif (
-            "official" in subject_lower
-            or "government statistics" in subject_lower
-        ):
-            competency_name = "Official Statistics"
-
-        elif (
-            "quality" in subject_lower
-            or "metadata" in subject_lower
-        ):
-            competency_name = "Data Quality & Metadata"
-
-        else:
-            competency_name = subject
-
-        # --------------------------------------------------------
-        # 3. CALCULATE THIS USER'S AVERAGE SCORE
-        # --------------------------------------------------------
+        competency_name = competency(subject)
+        cursor.executemany("""
+            INSERT INTO question_history(user_id,attempt_id,quiz_id,position,skill,correct)
+            VALUES (?,?,?,?,?,?)
+        """, [(user_id, attempt_id, quiz_id, i, competency_name, y)
+              for i, y in enumerate(outcomes)])
 
         cursor.execute(
             """
@@ -4277,11 +4280,9 @@ def save_quiz_attempt():
         # --------------------------------------------------------
 
         return jsonify({
-
             "success": True,
-
-            "message":
-            "Quiz attempt saved and competency updated",
+            "message": "Quiz attempt saved and competency updated",
+            "prediction": predict(conn, user_id),
 
             "attempt_id":
             attempt_id,
@@ -4306,6 +4307,9 @@ def save_quiz_attempt():
 
         })
 
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return jsonify(message="Quiz already saved."), 409
     except Exception as e:
 
         conn.rollback()
@@ -5018,6 +5022,7 @@ def recommendations():
 
         scored_courses = []
 
+        probabilities = predict(conn, user_id)["probabilities"] if learner() == user_id else {}
         for course in available_courses:
 
             matched_skills = []
@@ -5204,6 +5209,12 @@ def recommendations():
                 based_on = (
                     "Learning profile"
                 )
+
+            bonus, practice = risk_bonus(probabilities, course["skills"])
+            if bonus:
+                recommendation_score += bonus
+                why = f"Your next-attempt estimate suggests extra practice in {practice}."
+                based_on = "Predicted competency risk"
 
             course_copy = dict(
                 course
@@ -5808,6 +5819,6 @@ if __name__ == "__main__":
 
         port=5000,
 
-        debug=True
+        debug=False
 
     )

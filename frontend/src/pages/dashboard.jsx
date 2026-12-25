@@ -1,3 +1,4 @@
+import Intelligence from "./Intelligence";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
@@ -1109,6 +1110,8 @@ export default function Dashboard({ onNavigate }) {
               </div>
 
             </section>
+
+            <Intelligence onNavigate={onNavigate} />
 
             {/* =================================================
                 NEW USER STATE
